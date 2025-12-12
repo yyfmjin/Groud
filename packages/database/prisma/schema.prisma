@@ -1,0 +1,749 @@
+// 全国同城生活服务平台 - 数据库 Schema
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== 用户系统 ====================
+
+enum UserRole {
+  USER
+  MERCHANT
+  ADMIN
+}
+
+enum UserLevel {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+  DIAMOND
+}
+
+model User {
+  id              Int      @id @default(autoincrement())
+  phone           String   @unique @db.VarChar(11)
+  password        String
+  nickname        String?  @db.VarChar(50)
+  avatar          String?
+  email           String?  @unique
+  role            UserRole @default(USER)
+  level           UserLevel @default(BRONZE)
+  points          Int      @default(0)
+  inviteCode      String   @unique @db.VarChar(10)
+  invitedBy       Int?
+  inviter         User?    @relation("UserInvites", fields: [invitedBy], references: [id])
+  invitedUsers    User[]   @relation("UserInvites")
+  
+  cityId          Int?
+  city            City?    @relation(fields: [cityId], references: [id])
+  
+  isActive        Boolean  @default(true)
+  isVerified      Boolean  @default(false)
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  // Relations
+  orders          Order[]
+  contributions   Contribution[]
+  taskRecords     UserTaskRecord[]
+  rewardRecords   UserRewardRecord[]
+  shareRecords    ShareRecord[]
+  notifications   Notification[]
+  contents        Content[]
+  favorites       Favorite[]
+  reviews         Review[]
+
+  @@index([phone])
+  @@index([inviteCode])
+  @@index([cityId])
+  @@map("users")
+}
+
+model Admin {
+  id          Int      @id @default(autoincrement())
+  username    String   @unique @db.VarChar(50)
+  password    String
+  name        String   @db.VarChar(50)
+  email       String   @unique
+  role        String   @default("admin") // super_admin, admin, moderator
+  permissions Json?    // RBAC权限配置
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  auditLogs   AuditLog[]
+
+  @@map("admins")
+}
+
+// ==================== 商家系统 ====================
+
+enum MerchantStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model Merchant {
+  id              Int            @id @default(autoincrement())
+  name            String         @db.VarChar(100)
+  logo            String?
+  description     String?        @db.Text
+  phone           String         @db.VarChar(11)
+  email           String?
+  businessLicense String?        // 营业执照
+  status          MerchantStatus @default(PENDING)
+  rating          Float          @default(5.0)
+  
+  ownerId         Int?
+  cityId          Int
+  city            City           @relation(fields: [cityId], references: [id])
+  
+  address         String?        @db.Text
+  latitude        Float?
+  longitude       Float?
+  
+  openingHours    Json?          // 营业时间
+  images          Json?          // 商家图片数组
+  
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+
+  // Relations
+  services        ServiceItem[]
+  orders          Order[]
+  reviews         Review[]
+
+  @@index([cityId])
+  @@index([status])
+  @@map("merchants")
+}
+
+// ==================== 服务系统 ====================
+
+model ServiceCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(50)
+  icon        String?
+  description String?  @db.Text
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  services    ServiceItem[]
+
+  @@map("service_categories")
+}
+
+model ServiceItem {
+  id              Int              @id @default(autoincrement())
+  categoryId      Int
+  category        ServiceCategory  @relation(fields: [categoryId], references: [id])
+  merchantId      Int
+  merchant        Merchant         @relation(fields: [merchantId], references: [id])
+  
+  name            String           @db.VarChar(100)
+  description     String?          @db.Text
+  images          Json?            // 图片数组
+  price           Float
+  originalPrice   Float?
+  unit            String?          @db.VarChar(20) // 单位：次、小时等
+  
+  tags            Json?            // 标签数组
+  features        Json?            // 特色功能
+  
+  stock           Int?             // 库存（可选）
+  salesCount      Int              @default(0)
+  viewCount       Int              @default(0)
+  
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  deletedAt       DateTime?
+
+  orders          Order[]
+  reviews         Review[]
+
+  @@index([categoryId])
+  @@index([merchantId])
+  @@index([isActive])
+  @@map("service_items")
+}
+
+// ==================== 订单系统 ====================
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+model Order {
+  id              Int         @id @default(autoincrement())
+  orderNo         String      @unique @db.VarChar(32)
+  userId          Int
+  user            User        @relation(fields: [userId], references: [id])
+  merchantId      Int
+  merchant        Merchant    @relation(fields: [merchantId], references: [id])
+  serviceId       Int
+  service         ServiceItem @relation(fields: [serviceId], references: [id])
+  
+  quantity        Int         @default(1)
+  totalAmount     Float
+  discountAmount  Float       @default(0)
+  finalAmount     Float
+  
+  status          OrderStatus @default(PENDING)
+  
+  contactName     String      @db.VarChar(50)
+  contactPhone    String      @db.VarChar(11)
+  address         String?     @db.Text
+  appointmentTime DateTime?   // 预约时间
+  remark          String?     @db.Text
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+
+  payment         Payment?
+  review          Review?
+
+  @@index([userId])
+  @@index([merchantId])
+  @@index([status])
+  @@index([orderNo])
+  @@map("orders")
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id              Int           @id @default(autoincrement())
+  orderId         Int           @unique
+  order           Order         @relation(fields: [orderId], references: [id])
+  
+  amount          Float
+  method          String        @db.VarChar(20) // wechat, alipay, balance
+  transactionId   String?       @db.VarChar(100)
+  status          PaymentStatus @default(PENDING)
+  
+  paidAt          DateTime?
+  refundedAt      DateTime?
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([orderId])
+  @@index([status])
+  @@map("payments")
+}
+
+// ==================== 地理位置系统 ====================
+
+model City {
+  id              Int      @id @default(autoincrement())
+  name            String   @db.VarChar(50)
+  code            String   @unique @db.VarChar(10) // 城市编码
+  provinceCode    String   @db.VarChar(10)
+  province        String   @db.VarChar(50)
+  level           Int      @default(1) // 1:一线 2:二线 3:三线等
+  latitude        Float?
+  longitude       Float?
+  isHot           Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile         CityProfile?
+  districts       District[]
+  merchants       Merchant[]
+  users           User[]
+  locations       Location[]
+  events          EventFair[]
+  contents        Content[]
+
+  @@index([code])
+  @@index([isHot])
+  @@map("cities")
+}
+
+model District {
+  id          Int      @id @default(autoincrement())
+  cityId      Int
+  city        City     @relation(fields: [cityId], references: [id])
+  name        String   @db.VarChar(50)
+  code        String   @unique @db.VarChar(10)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  townships   Township[]
+
+  @@index([cityId])
+  @@map("districts")
+}
+
+model Township {
+  id          Int      @id @default(autoincrement())
+  districtId  Int
+  district    District @relation(fields: [districtId], references: [id])
+  name        String   @db.VarChar(50)
+  code        String   @unique @db.VarChar(10)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  villages    Village[]
+
+  @@index([districtId])
+  @@map("townships")
+}
+
+model Village {
+  id          Int      @id @default(autoincrement())
+  townshipId  Int
+  township    Township @relation(fields: [townshipId], references: [id])
+  name        String   @db.VarChar(50)
+  code        String   @unique @db.VarChar(10)
+  
+  population  Int?
+  description String?  @db.Text
+  features    Json?    // 特色设施：村委会、卫生点、小卖部等
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([townshipId])
+  @@map("villages")
+}
+
+model CityProfile {
+  id                Int      @id @default(autoincrement())
+  cityId            Int      @unique
+  city              City     @relation(fields: [cityId], references: [id])
+  
+  population        Int?
+  gdp               Float?
+  priceIndex        Float    @default(100) // 物价指数，100为基准
+  avgRent           Float?   // 平均租金
+  avgSalary         Float?   // 平均工资
+  
+  description       String?  @db.Text
+  specialties       Json?    // 特色产业
+  attractions       Json?    // 旅游景点
+  
+  updatedAt         DateTime @updatedAt
+
+  @@map("city_profiles")
+}
+
+enum LocationType {
+  TOILET      // 厕所
+  SHOP        // 商店
+  FACTORY     // 加工厂
+  ATTRACTION  // 景点
+  FACILITY    // 公共设施
+  RESTAURANT  // 餐厅
+  HOSPITAL    // 医院
+  SCHOOL      // 学校
+  OTHER
+}
+
+model Location {
+  id          Int          @id @default(autoincrement())
+  cityId      Int
+  city        City         @relation(fields: [cityId], references: [id])
+  
+  type        LocationType
+  name        String       @db.VarChar(100)
+  address     String       @db.Text
+  latitude    Float
+  longitude   Float
+  
+  description String?      @db.Text
+  images      Json?
+  openingHours Json?
+  contact     String?      @db.VarChar(50)
+  rating      Float        @default(5.0)
+  
+  tags        Json?
+  
+  isVerified  Boolean      @default(false)
+  viewCount   Int          @default(0)
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+
+  @@index([cityId])
+  @@index([type])
+  @@index([latitude, longitude])
+  @@map("locations")
+}
+
+model EventFair {
+  id          Int      @id @default(autoincrement())
+  cityId      Int
+  city        City     @relation(fields: [cityId], references: [id])
+  
+  name        String   @db.VarChar(100)
+  description String?  @db.Text
+  address     String   @db.Text
+  latitude    Float?
+  longitude   Float?
+  
+  startDate   DateTime
+  endDate     DateTime
+  frequency   String?  @db.VarChar(50) // 每周、每月等
+  
+  images      Json?
+  tags        Json?
+  
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([cityId])
+  @@index([startDate])
+  @@map("event_fairs")
+}
+
+// ==================== 内容系统 ====================
+
+enum ContentType {
+  GUIDE       // 攻略
+  NEWS        // 资讯
+  EXPERIENCE  // 体验分享
+}
+
+enum ContentStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Content {
+  id          Int           @id @default(autoincrement())
+  authorId    Int
+  author      User          @relation(fields: [authorId], references: [id])
+  cityId      Int
+  city        City          @relation(fields: [cityId], references: [id])
+  
+  type        ContentType   @default(GUIDE)
+  status      ContentStatus @default(PENDING)
+  
+  title       String        @db.VarChar(200)
+  cover       String?
+  summary     String?       @db.VarChar(500)
+  content     String        @db.Text
+  
+  tags        Json?
+  images      Json?
+  
+  viewCount   Int           @default(0)
+  likeCount   Int           @default(0)
+  shareCount  Int           @default(0)
+  
+  isTop       Boolean       @default(false)
+  isHot       Boolean       @default(false)
+  
+  publishedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  auditLogs   AuditLog[]
+  reviews     Review[]
+
+  @@index([authorId])
+  @@index([cityId])
+  @@index([status])
+  @@map("contents")
+}
+
+model Contribution {
+  id          Int           @id @default(autoincrement())
+  userId      Int
+  user        User          @relation(fields: [userId], references: [id])
+  
+  type        String        @db.VarChar(50) // location, event, price等
+  title       String        @db.VarChar(200)
+  description String        @db.Text
+  data        Json          // 提交的具体数据
+  images      Json?
+  
+  status      ContentStatus @default(PENDING)
+  rejectReason String?      @db.Text
+  
+  rewardPoints Int          @default(0) // 审核通过后奖励的积分
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  auditLogs   AuditLog[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("contributions")
+}
+
+model AuditLog {
+  id              Int      @id @default(autoincrement())
+  adminId         Int
+  admin           Admin    @relation(fields: [adminId], references: [id])
+  
+  targetType      String   @db.VarChar(50) // content, contribution等
+  targetId        Int
+  content         Content? @relation(fields: [targetId], references: [id])
+  contribution    Contribution? @relation(fields: [targetId], references: [id])
+  
+  action          String   @db.VarChar(50) // approve, reject
+  reason          String?  @db.Text
+  
+  createdAt       DateTime @default(now())
+
+  @@index([adminId])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
+
+// ==================== 任务奖励系统 ====================
+
+enum TaskType {
+  DAILY       // 每日任务
+  GROWTH      // 成长任务
+  SHARE       // 分享任务
+  NEWBIE      // 新手任务
+  CONTRIBUTION // 贡献任务
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  type        TaskType
+  name        String   @db.VarChar(100)
+  description String   @db.Text
+  icon        String?
+  
+  requirement Json     // 完成要求
+  rewardPoints Int     @default(0)
+  rewardType  String?  @db.VarChar(50) // points, coupon, badge
+  rewardValue Json?    // 奖励详情
+  
+  maxTimes    Int      @default(1) // 每天最多完成次数
+  sortOrder   Int      @default(0)
+  
+  isActive    Boolean  @default(true)
+  startDate   DateTime?
+  endDate     DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userRecords UserTaskRecord[]
+
+  @@index([type])
+  @@index([isActive])
+  @@map("tasks")
+}
+
+model UserTaskRecord {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id])
+  taskId      Int
+  task        Task     @relation(fields: [taskId], references: [id])
+  
+  progress    Int      @default(0)
+  isCompleted Boolean  @default(false)
+  completedAt DateTime?
+  
+  rewardClaimed Boolean @default(false)
+  claimedAt   DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, taskId, createdAt])
+  @@index([userId])
+  @@index([taskId])
+  @@map("user_task_records")
+}
+
+enum RewardType {
+  POINTS
+  COUPON
+  BADGE
+  LEVEL_UP
+}
+
+model Reward {
+  id          Int        @id @default(autoincrement())
+  type        RewardType
+  name        String     @db.VarChar(100)
+  description String?    @db.Text
+  icon        String?
+  
+  value       Json       // 奖励值
+  condition   Json?      // 领取条件
+  
+  stock       Int?       // 库存
+  claimed     Int        @default(0)
+  
+  isActive    Boolean    @default(true)
+  startDate   DateTime?
+  endDate     DateTime?
+  
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  userRecords UserRewardRecord[]
+
+  @@index([type])
+  @@map("rewards")
+}
+
+model UserRewardRecord {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id])
+  rewardId    Int
+  reward      Reward   @relation(fields: [rewardId], references: [id])
+  
+  claimedAt   DateTime @default(now())
+  usedAt      DateTime?
+  
+  isUsed      Boolean  @default(false)
+
+  @@index([userId])
+  @@index([rewardId])
+  @@map("user_reward_records")
+}
+
+model ShareRecord {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id])
+  
+  shareType   String   @db.VarChar(50) // invite, content, service
+  targetId    Int?     // 分享目标ID
+  shareCode   String   @unique @db.VarChar(32)
+  
+  viewCount   Int      @default(0)
+  clickCount  Int      @default(0)
+  convertCount Int     @default(0) // 转化数（注册、下单等）
+  
+  rewardPoints Int     @default(0)
+  
+  ipAddress   String?  @db.VarChar(45)
+  device      String?  @db.VarChar(100)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([shareCode])
+  @@map("share_records")
+}
+
+// ==================== 通知系统 ====================
+
+enum NotificationType {
+  SYSTEM
+  ORDER
+  TASK
+  REWARD
+  PROMOTION
+}
+
+model Notification {
+  id          Int              @id @default(autoincrement())
+  userId      Int
+  user        User             @relation(fields: [userId], references: [id])
+  
+  type        NotificationType
+  title       String           @db.VarChar(200)
+  content     String           @db.Text
+  link        String?
+  
+  isRead      Boolean          @default(false)
+  readAt      DateTime?
+  
+  createdAt   DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ==================== 评价系统 ====================
+
+model Review {
+  id          Int         @id @default(autoincrement())
+  userId      Int
+  user        User        @relation(fields: [userId], references: [id])
+  
+  targetType  String      @db.VarChar(50) // service, merchant, content
+  serviceId   Int?
+  service     ServiceItem? @relation(fields: [serviceId], references: [id])
+  merchantId  Int?
+  merchant    Merchant?   @relation(fields: [merchantId], references: [id])
+  contentId   Int?
+  content     Content?    @relation(fields: [contentId], references: [id])
+  orderId     Int?        @unique
+  order       Order?      @relation(fields: [orderId], references: [id])
+  
+  rating      Int         // 1-5星
+  comment     String?     @db.Text
+  images      Json?
+  
+  isAnonymous Boolean     @default(false)
+  likeCount   Int         @default(0)
+  
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([targetType])
+  @@map("reviews")
+}
+
+// ==================== 收藏系统 ====================
+
+model Favorite {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id])
+  
+  targetType  String   @db.VarChar(50) // service, location, content
+  targetId    Int
+  
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId])
+  @@map("favorites")
+}

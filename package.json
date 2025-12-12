@@ -1,0 +1,30 @@
+{
+  "name": "city-life-platform",
+  "version": "1.0.0",
+  "description": "全国同城生活服务平台",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "echo Please run dev in specific app directory",
+    "dev:api": "cd apps/api && npm run start:dev",
+    "dev:user": "cd apps/user-app && npm run dev",
+    "dev:merchant": "cd apps/merchant-app && npm run dev",
+    "dev:admin": "cd apps/admin-app && npm run dev",
+    "build": "npm run build --workspaces",
+    "db:generate": "cd packages/database && npx prisma generate",
+    "db:push": "cd packages/database && npx prisma db push",
+    "db:migrate": "cd packages/database && npx prisma migrate dev",
+    "db:studio": "cd packages/database && npx prisma studio",
+    "install:all": "npm install && npm install --workspaces"
+  },
+  "keywords": [
+    "city-life",
+    "local-services",
+    "marketplace"
+  ],
+  "author": "",
+  "license": "MIT"
+}
